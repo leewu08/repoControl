@@ -6,6 +6,7 @@ import subprocess
 import sys
 import threading
 from app import CONFIG, App
+from preview import programs, start
 from manager import catalog, clean, git, publish, safe, tracking
 
 BASE = Path(__file__).resolve().parent
@@ -68,7 +69,7 @@ class Api:
                 images = sorted(f.relative_to(p).as_posix() for f in folder.rglob('*.png') if f.is_file())
             return dict(head=git(p,'rev-parse','HEAD'), branch=git(p,'branch','--show-current'),
                         status=git(p,'status','--short'), log=git(p,'log','-12','--oneline'),
-                        manifest=m, images=images)
+                        manifest=m, images=images, programs=programs(p, m))
         if action == 'png':
             path = args['path']
             if path.startswith('assets/') and path.endswith('.png'):
@@ -77,8 +78,7 @@ class Api:
                     return 'data:image/png;base64,' + base64.b64encode(f.read_bytes()).decode()
             raise ValueError('PNG 경로 또는 크기를 확인하세요.')
         if action == 'preview':
-            from preview import start
-            url, stop = start(p, args['id'])
+            url, stop = start(p, args['id'], program=args.get('program') is True)
             try:
                 window = webview.create_window('RepoControl · ' + args['id'], url, width=980, height=720)
                 window.events.closed += stop
@@ -119,7 +119,7 @@ def main():
         root.mainloop()
         return
     import webview
-    webview.create_window('RepoControl 0.3.1', html=(BASE/'index.html').read_text(encoding='utf-8'),
+    webview.create_window('RepoControl 0.3.2', html=(BASE/'index.html').read_text(encoding='utf-8'),
                           js_api=Api(), width=1280, height=820, min_size=(900,600), background_color='#10141d')
     webview.start(gui='edgechromium')
 

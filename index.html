@@ -55,7 +55,7 @@ body.busy button{pointer-events:none}
 <body>
 <aside>
 <strong><i>R/</i>RepoControl</strong>
-<div class="muted">DESKTOP　0.3.1</div>
+<div class="muted">DESKTOP　0.3.2</div>
 <br><small>저장소</small>
 <button id="link">＋ 폴더 연결</button>
 <div id="repos"></div>
@@ -74,7 +74,7 @@ body.busy button{pointer-events:none}
 <button id="update" class="primary">최신 코드 받기</button>
 </div>
 </section>
-<div class="row" id="tools"><input id="search" class="grow" placeholder="버전 이름 또는 파일 경로 검색"><select id="group" aria-label="분류"></select></div>
+<div class="row" id="tools"><input id="search" class="grow" placeholder="프로그램 이름 또는 파일 경로 검색"><select id="group" aria-label="분류"></select></div>
 <div id="content"></div>
 <footer><div class="grow muted" id="status" role="status">프로그램에 연결하는 중…</div><button id="cancel">변경 취소</button><button id="apply" class="primary">GitHub에 반영</button></footer>
 </main>
@@ -120,7 +120,8 @@ function render(){
   const gen=++generation, list=all(), count=list.filter(hidden).length;
   $('name').textContent=name||'프로젝트 선택';
   $('branch').textContent=data ? (data.branch||'분리된 HEAD')+'  /  '+data.head.slice(0,8)+(data.status?'  ·  로컬 변경 있음':'') : '';
-  $('active').textContent='버전  '+(list.length-count);
+  const programs=data?.programs||[];
+  $('active').textContent='실행 프로그램  '+(programs.length+list.length-count);
   $('trash').textContent='짬통  '+count;
   $('assets').textContent='PNG  '+(data?.images.length||0);
   for(const id of ['active','trash','assets','git'])$(id).classList.toggle('on',id===tab);
@@ -164,8 +165,23 @@ function render(){
   }else{
     const group=$('group'),prev=group.value;
     group.replaceChildren(new Option('전체 분류',''));
+    if(tab==='active'&&programs.length)group.add(new Option('앱 · 허브','__app'));
     for(const g of new Set(list.map(e=>e.group)))group.add(new Option(g,g));
     if([...group.options].some(o=>o.value===prev))group.value=prev;
+    if(tab==='active'&&(!group.value||group.value==='__app')){
+      for(const app of programs){
+        const main=app.id==='main';
+        const title=main ? name.split('/').pop()+' · '+app.title : app.title;
+        if(!(title+' '+app.path).toLowerCase().includes(q))continue;
+        const card=node(grid,'article');
+        card.style.borderColor=main?'#397365':'#525e85';
+        node(card,'div',main?'메인 앱':'통합 실행','pill');
+        node(card,'h2',title);
+        node(card,'div',app.path,'muted grow');
+        node(card,'div',main?'로컬 미리보기 · 종료 후 기록이 유지되지 않을 수 있어요.':'현재 저장된 시뮬레이터를 한 창에서 전환합니다.','muted');
+        button(card,main?'▶ 메인 앱 실행':'▶ 허브 실행',()=>task(()=>call('preview',{program:true,id:app.id})),main?'primary':'');
+      }
+    }
     for(const e of list){
       if(hidden(e)!==(tab==='trash')||(group.value&&group.value!==e.group)||!(e.title+' '+e.path).toLowerCase().includes(q))continue;
       const current=e.id===data.manifest.defaultId, card=node(grid,'article');
@@ -178,12 +194,12 @@ function render(){
       if(!current)button(row,hidden(e)?'복원':'짬통으로',()=>move(e.id,!hidden(e)));
     }
   }
-  if(!grid.children.length)node(box,'section',!data.manifest&&tab!=='assets'?'labs/versions.json이 없는 저장소입니다. Git 이력과 PNG를 볼 수 있습니다.':'표시할 항목이 없습니다.');
+  if(!grid.children.length)node(box,'section',!data.manifest&&!programs.length&&tab!=='assets'?'labs/versions.json이 없는 저장소입니다. Git 이력과 PNG를 볼 수 있습니다.':'표시할 항목이 없습니다.');
 }
 async function loadRepo(next){
   name=next;data=null;changes.clear();render();
   for(const b of $('repos').children)b.classList.toggle('on',b.textContent===name);
-  if(name){data=await call('inspect');show(data.manifest?'active':'git')}
+  if(name){data=await call('inspect');show(data.manifest||data.programs?.length?'active':'git')}
 }
 function guard(){
   if(changes.size)throw Error('대기 중인 변경을 반영하거나 취소하세요.');
@@ -209,7 +225,7 @@ function sync(action){
     await loadRepo(name);
     if(action==='pull'){
       if(!data.manifest)return '업데이트 후에도 버전 목록이 없습니다. 선택한 저장소와 브랜치를 확인하세요.';
-      return '업데이트 완료 · 버전 '+data.manifest.entries.length+'개 · PNG '+data.images.length+'개';
+      return '업데이트 완료 · 실행 프로그램 '+(data.manifest.entries.length+data.programs.length)+'개 · PNG '+data.images.length+'개';
     }
     return msg;
   });

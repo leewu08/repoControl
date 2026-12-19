@@ -103,3 +103,29 @@ class RepoTests(unittest.TestCase):
             updated = api.run('inspect')['data']
             self.assertEqual(len(updated['manifest']['entries']),2)
             self.assertEqual(updated['images'],['assets/a.png'])
+
+    def test_programs_and_hub(self):
+        from preview import programs
+        from urllib.parse import urljoin
+        p = self.root
+        (p/'index.html').write_text('main')
+        (p/'labs/simulator.html').write_text('hub')
+        (p/'src').mkdir()
+        (p/'src/template.html').write_text('template')
+        self.assertEqual([a['id'] for a in programs(p,None)], ['main'])
+        self.assertEqual([a['id'] for a in programs(p,catalog(p))], ['main','hub'])
+        for ident in ['main','hub']:
+            url, stop = start(p,ident,program=True)
+            try:
+                with urlopen(url) as r:
+                    self.assertEqual(r.read().decode(), ident)
+                if ident=='hub':
+                    with urlopen(urljoin(url,'versions.json')) as r:
+                        self.assertEqual(json.load(r)['defaultId'],'now')
+                    with urlopen(urljoin(url,'current.html')) as r:
+                        self.assertEqual(r.read(), b'now')
+                        self.assertIn("frame-ancestors 'self'",r.headers['Content-Security-Policy'])
+                    with self.assertRaises(HTTPError):
+                        urlopen(urljoin(url,'../src/template.html'))
+            finally:
+                stop()
