@@ -1,4 +1,4 @@
-import base64
+import png_library
 import json
 import os
 from pathlib import Path
@@ -61,22 +61,26 @@ class Api:
             CONFIG.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding='utf-8')
             return name
         p = repo(name)
+        db = CONFIG.with_name('png-visibility.sqlite3')
         if action == 'inspect':
             m = catalog(p)
             images = []
             folder = safe(p, 'assets')
             if folder.is_dir():
-                images = sorted(f.relative_to(p).as_posix() for f in folder.rglob('*.png') if f.is_file())
+                images = sorted(f.relative_to(p).as_posix() for f in folder.rglob('*') if f.suffix.lower() == '.png' and f.is_file())
             return dict(head=git(p,'rev-parse','HEAD'), branch=git(p,'branch','--show-current'),
                         status=git(p,'status','--short'), log=git(p,'log','-12','--oneline'),
-                        manifest=m, images=images, programs=programs(p, m))
+                        manifest=m, images=images, hiddenPng=png_library.visibility(db, name, p),
+                        programs=programs(p, m))
         if action == 'png':
-            path = args['path']
-            if path.startswith('assets/') and path.endswith('.png'):
-                f = safe(p, path)
-                if f.stat().st_size <= 8000000:
-                    return 'data:image/png;base64,' + base64.b64encode(f.read_bytes()).decode()
-            raise ValueError('PNG 경로 또는 크기를 확인하세요.')
+            return png_library.preview(p, args['path'])
+        if action == 'png_visibility':
+            return png_library.visibility(db, name, p, args['paths'], args['hide'])
+        if action == 'png_save':
+            file = png_library.source(p, args['path'])
+            choice = webview.windows[0].create_file_dialog(
+                webview.FileDialog.SAVE, save_filename=file.name, file_types=('PNG (*.png)',))
+            return png_library.export(p, args['path'], choice)
         if action == 'preview':
             url, stop = start(p, args['id'], program=args.get('program') is True)
             try:
@@ -119,7 +123,7 @@ def main():
         root.mainloop()
         return
     import webview
-    webview.create_window('RepoControl 0.3.2', html=(BASE/'index.html').read_text(encoding='utf-8'),
+    webview.create_window('RepoControl 0.3.3', html=(BASE/'index.html').read_text(encoding='utf-8'),
                           js_api=Api(), width=1280, height=820, min_size=(900,600), background_color='#10141d')
     webview.start(gui='edgechromium')
 

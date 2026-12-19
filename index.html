@@ -50,12 +50,22 @@ dialog::backdrop{background:#040711aa}
 dialog pre{max-height:45vh;overflow:auto}
 [hidden]{display:none!important}
 body.busy button{pointer-events:none}
+#pngTools{padding:12px 26px 0}
+.thumbnail{padding:0;cursor:zoom-in;overflow:hidden}
+.thumbnail img{display:block}
+article label{display:flex;align-items:center;gap:7px;cursor:pointer}
+article:has(input:checked){border-color:var(--mint)}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--mint)}
+#viewer{width:92vw;max-height:94vh;overflow-wrap:anywhere}
+#viewport{overflow:auto;height:58vh;background:repeating-conic-gradient(#242c3b 0 25%,#313a4b 0 50%) 0/24px 24px;margin:14px 0}
+#largePng{display:block;height:auto;margin:auto;background:none;border-radius:0}
+#saveResult{margin-top:7px}
 </style>
 </head>
 <body>
 <aside>
 <strong><i>R/</i>RepoControl</strong>
-<div class="muted">DESKTOP　0.3.2</div>
+<div class="muted">DESKTOP　0.3.3</div>
 <br><small>저장소</small>
 <button id="link">＋ 폴더 연결</button>
 <div id="repos"></div>
@@ -75,9 +85,22 @@ body.busy button{pointer-events:none}
 </div>
 </section>
 <div class="row" id="tools"><input id="search" class="grow" placeholder="프로그램 이름 또는 파일 경로 검색"><select id="group" aria-label="분류"></select></div>
+<div id="pngTools" class="row" hidden>
+<button id="hiddenView"></button><button id="selectAll"></button><button id="batch"></button>
+<span class="muted">숨김은 이 PC에만 저장됩니다.</span>
+</div>
 <div id="content"></div>
 <footer><div class="grow muted" id="status" role="status">프로그램에 연결하는 중…</div><button id="cancel">변경 취소</button><button id="apply" class="primary">GitHub에 반영</button></footer>
 </main>
+<dialog id="viewer" aria-labelledby="pngName">
+<div class="row"><h2 id="pngName" class="grow"></h2><button id="closePng">닫기</button></div>
+<div class="pill" id="pngInfo"></div>
+<div id="viewport"><img id="largePng" alt=""></div>
+<div class="row"><button id="smaller" aria-label="축소">−</button><span id="percent"></span>
+<button id="bigger" aria-label="확대">＋</button><button id="actual">원본 크기</button>
+<button id="fit">화면 맞춤</button><button id="copyPng" class="primary">복사본 저장</button></div>
+<div id="saveResult" class="muted" role="status"></div>
+</dialog>
 <dialog id="review"><h2>변경사항 확인</h2><pre id="summary"></pre><div class="row"><button id="back">취소</button><button id="commit" class="primary">커밋 및 푸시</button></div></dialog>
 <script>
 const $ = id => document.getElementById(id);
@@ -113,7 +136,110 @@ function move(id,to){
   if(to===e.hidden)changes.delete(id);else changes.set(id,to);
   render(); statusText(changes.size?'반영 전까지 파일은 바뀌지 않습니다.':'변경사항 없음');
 }
+let hiddenView=false, zoom=1;
+const selected=new Set();
+function selectCount(){
+  $('batch').disabled=!selected.size;
+  $('batch').textContent=(hiddenView?'선택 복원':'선택 숨기기')+' ('+selected.size+')';
+}
+function classify(paths){
+  const hide=!hiddenView;
+  return task(async()=>{
+    data.hiddenPng=await call('png_visibility',{paths,hide});
+    selected.clear();
+    render();
+    return paths.length+'개를 이 PC에서 '+(hide?'숨겼습니다.':'복원했습니다.');
+  });
+}
+function savePng(path){
+  return task(async()=>{
+    const msg=await call('png_save',{path}).catch(e=>e.message);
+    $('saveResult').textContent=msg;
+    return msg;
+  });
+}
+function scalePng(factor){
+  const img=$('largePng');
+  zoom=Math.min(32,Math.max(0.001,factor));
+  img.style.width=img.naturalWidth*zoom+'px';
+  $('percent').textContent=Math.round(1000*zoom)/10+'%';
+}
+function fitPng(){
+  const img=$('largePng'), frame=$('viewport');
+  scalePng(Math.min(1,frame.clientWidth/img.naturalWidth,frame.clientHeight/img.naturalHeight));
+}
+function viewPng(path,img,info){
+  $('pngName').textContent=path;
+  $('pngInfo').textContent=info;
+  $('saveResult').textContent='';
+  $('copyPng').onclick=()=>savePng(path);
+  const large=$('largePng');
+  large.alt=path;
+  large.onload=fitPng;
+  large.src=img.src;
+  $('viewer').showModal();
+}
+$('closePng').onclick=()=>$('viewer').close();
+$('viewer').onclose=()=>$('largePng').removeAttribute('src');
+$('fit').onclick=fitPng;
+$('actual').onclick=()=>scalePng(1);
+$('smaller').onclick=()=>scalePng(zoom/2);
+$('bigger').onclick=()=>scalePng(zoom*2);
+$('batch').onclick=()=>classify([...selected]);
+$('hiddenView').onclick=()=>{
+  hiddenView=!hiddenView;
+  selected.clear();
+  $('search').value='';
+  render();
+};
+async function gallery(grid,paths,gen){
+  const queue=[];
+  $('selectAll').disabled=!paths.length;
+  $('selectAll').textContent=paths.length&&selected.size===paths.length?'선택 해제':'검색 결과 전체 선택';
+  $('selectAll').onclick=()=>{
+    const clear=selected.size===paths.length;
+    for(const [path,, ,check] of queue){
+      check.checked=!clear;
+      if(clear)selected.delete(path);else selected.add(path);
+    }
+    selectCount();
+    $('selectAll').textContent=clear?'검색 결과 전체 선택':'선택 해제';
+  };
+  selectCount();
+  for(const path of paths){
+    const card=node(grid,'article'),label=node(card,'label'),check=node(label,'input');
+    check.type='checkbox';check.checked=selected.has(path);
+    node(label,'span',path.split('/').pop());
+    check.onchange=()=>{
+      if(check.checked)selected.add(path);else selected.delete(path);
+      $('selectAll').textContent=selected.size===paths.length?'선택 해제':'검색 결과 전체 선택';
+      selectCount();
+    };
+    const open=button(card,'',()=>viewPng(path,img,info.textContent),'thumbnail');
+    const img=node(open,'img');img.alt=path;open.disabled=true;
+    const info=node(card,'div','불러오는 중…','pill');
+    node(card,'div',path,'muted grow');
+    const row=node(card,'div','','row');
+    button(row,'복사본 저장',()=>savePng(path));
+    button(row,hiddenView?'복원':'숨기기',()=>classify([path]));
+    queue.push([path,img,info,check,open]);
+  }
+  for(const [path,img,info,,open] of queue){
+    if(gen!==generation)return;
+    try{
+      const item=await call('png',{path});
+      if(gen!==generation)return;
+      img.onload=()=>{
+        info.textContent=img.naturalWidth+' × '+img.naturalHeight+' px · '+item.size.toLocaleString()+' B';
+        open.disabled=false;
+      };
+      img.onerror=()=>info.textContent='이미지를 열 수 없습니다.';
+      img.src=item.url;
+    }catch(e){info.textContent=e.message}
+  }
+}
 function show(next){
+  selected.clear();hiddenView=false;
   tab=next; $('search').value=''; $('group').value=''; render();
 }
 function render(){
@@ -123,7 +249,13 @@ function render(){
   const programs=data?.programs||[];
   $('active').textContent='실행 프로그램  '+(programs.length+list.length-count);
   $('trash').textContent='짬통  '+count;
-  $('assets').textContent='PNG  '+(data?.images.length||0);
+  const excluded=new Set(data?.hiddenPng||[]);
+  const total=data?.images.length||0, hiddenCount=data?.images.filter(p=>excluded.has(p)).length||0;
+  $('assets').textContent='PNG  '+(total-hiddenCount);
+  $('pngTools').hidden=!data||tab!=='assets';
+  $('hiddenView').textContent=hiddenView?'목록으로 ('+(total-hiddenCount)+')':'숨김 목록 ('+hiddenCount+')';
+  $('search').placeholder=tab==='assets'?'PNG 파일 이름 또는 경로 검색':'프로그램 이름 또는 파일 경로 검색';
+  $('apply').hidden=$('cancel').hidden=tab==='assets';
   for(const id of ['active','trash','assets','git'])$(id).classList.toggle('on',id===tab);
   $('folder').disabled=$('refresh').disabled=!data;
   $('apply').disabled=$('cancel').disabled=!changes.size;
@@ -153,15 +285,8 @@ function render(){
   $('group').hidden=tab==='assets';
   const grid=node(box,'div','','grid');
   if(tab==='assets'){
-    const queue=[];
-    for(const path of data.images.filter(p=>p.toLowerCase().includes(q))){
-      const card=node(grid,'article'), img=node(card,'img');
-      img.alt=path;node(card,'div',path,'muted');queue.push([img,path]);
-    }
-    (async()=>{for(const [img,path] of queue){
-      if(gen!==generation)return;
-      try{img.src=await call('png',{path})}catch{img.alt='미리보기 불가'}
-    }})();
+    const paths=data.images.filter(p=>excluded.has(p)===hiddenView&&p.toLowerCase().includes(q));
+    gallery(grid,paths,gen);
   }else{
     const group=$('group'),prev=group.value;
     group.replaceChildren(new Option('전체 분류',''));
@@ -237,7 +362,8 @@ for(const id of ['active','trash']){
   el.ondragleave=()=>el.classList.remove('target');
   el.ondrop=e=>{e.preventDefault();el.classList.remove('target');move(e.dataTransfer.getData('text/plain'),id==='trash')};
 }
-$('search').oninput=$('group').onchange=render;
+$('search').oninput=()=>{selected.clear();render()};
+$('group').onchange=render;
 $('cancel').onclick=()=>{changes.clear();render();statusText('변경 취소 완료')};
 $('apply').onclick=()=>review('publish');
 $('back').onclick=()=>$('review').close();

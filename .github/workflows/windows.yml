@@ -16,9 +16,9 @@ jobs:
           python-version: '3.12'
       - run: python -m unittest -v
       - run: python -m pip install -r requirements.txt
-      - run: python -m PyInstaller --clean --onefile --windowed --noconfirm --name RepoControl_v0.3.2 --add-data "index.html;." desktop.py
+      - run: python -m PyInstaller --clean --onefile --windowed --noconfirm --name RepoControl_v0.3.3 --add-data "index.html;." desktop.py
       - uses: actions/upload-artifact@v4
         with:
           name: RepoControl-Windows
-          path: dist/RepoControl_v0.3.2.exe
+          path: dist/RepoControl_v0.3.3.exe
           if-no-files-found: error
