@@ -55,7 +55,7 @@ body.busy button{pointer-events:none}
 <body>
 <aside>
 <strong><i>R/</i>RepoControl</strong>
-<div class="muted">DESKTOP　0.3.0</div>
+<div class="muted">DESKTOP　0.3.1</div>
 <br><small>저장소</small>
 <button id="link">＋ 폴더 연결</button>
 <div id="repos"></div>
@@ -67,6 +67,13 @@ body.busy button{pointer-events:none}
 <header><div class="grow"><h1 id="name">프로젝트 선택</h1><div class="muted" id="branch"></div></div>
 <button id="folder">폴더 열기</button><button id="refresh">새로고침</button></header>
 <nav><button id="active"></button><button id="trash"></button><button id="assets"></button><button id="git">Git 이력</button></nav>
+<section id="notice" style="margin:16px 26px 0;border-color:#725d40" hidden>
+<div class="row">
+<div class="grow"><h2>이 PC의 저장소에 버전 목록이 없습니다</h2>
+<p id="reason" class="muted"></p></div>
+<button id="update" class="primary">최신 코드 받기</button>
+</div>
+</section>
 <div class="row" id="tools"><input id="search" class="grow" placeholder="버전 이름 또는 파일 경로 검색"><select id="group" aria-label="분류"></select></div>
 <div id="content"></div>
 <footer><div class="grow muted" id="status" role="status">프로그램에 연결하는 중…</div><button id="cancel">변경 취소</button><button id="apply" class="primary">GitHub에 반영</button></footer>
@@ -122,6 +129,14 @@ function render(){
   $('apply').textContent=changes.size?'GitHub에 반영 ('+changes.size+')':'GitHub에 반영';
   const box=$('content');box.replaceChildren();
   $('tools').hidden=!data||tab==='git';
+  $('notice').hidden=!data||!!data.manifest;
+  if(data&&!data.manifest){
+    const detail=!data.branch?'Git 관리 창에서 main 브랜치로 돌아오세요.':
+      data.status?'로컬 변경이 있습니다. 작업을 먼저 저장하고 커밋하세요.':
+      '현재 '+data.branch+' 브랜치를 업데이트해 보세요. 새로고침은 PC의 파일만 다시 읽습니다.';
+    $('reason').textContent='labs/versions.json을 찾지 못했습니다. '+detail;
+    $('update').disabled=!data.branch||!!data.status;
+  }
   if(!data){
     node(box,'section','저장소 폴더를 연결하거나 Git 관리 창에서 GitHub 프로젝트를 Clone하세요.');return;
   }
@@ -191,7 +206,12 @@ function sync(action){
   task(async()=>{
     if(action!=='publish')guard();
     const msg=await call(action,{changes:Object.fromEntries(changes),head:data.head,branch:data.branch});
-    await loadRepo(name);return msg;
+    await loadRepo(name);
+    if(action==='pull'){
+      if(!data.manifest)return '업데이트 후에도 버전 목록이 없습니다. 선택한 저장소와 브랜치를 확인하세요.';
+      return '업데이트 완료 · 버전 '+data.manifest.entries.length+'개 · PNG '+data.images.length+'개';
+    }
+    return msg;
   });
 }
 for(const id of ['active','trash','assets','git'])$(id).onclick=()=>show(id);
@@ -208,6 +228,7 @@ $('back').onclick=()=>$('review').close();
 $('folder').onclick=()=>task(()=>call('open'));
 $('legacy').onclick=()=>task(()=>{guard();return call('legacy')});
 $('link').onclick=()=>task(async()=>{guard();await scan(await call('link')||name)});
+$('update').onclick=()=>sync('pull');
 $('refresh').onclick=()=>task(()=>{guard();return loadRepo(name)});
 $('scan').onclick=()=>task(()=>scan(name));
 render();

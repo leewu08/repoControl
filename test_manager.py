@@ -74,3 +74,32 @@ class RepoTests(unittest.TestCase):
             publish(p,self.head,{'old':True})
         self.assertEqual(git(p,'status','--porcelain'),'')
         self.assertEqual((p/'labs/archive/old.html').read_text(),'old')
+
+    def test_update_from_old_checkout(self):
+        from unittest.mock import patch
+        import sys
+        from desktop import Api
+        old = self.root.parent/'older'
+        git(self.root,'clone','-b','main','../origin.git','../older')
+        git(old,'config','user.email','test@example.org')
+        git(old,'config','user.name','Test')
+        git(old,'rm','-r','assets','labs')
+        (old/'README').write_text('no simulator yet')
+        git(old,'add','README')
+        git(old,'commit','-m','old layout')
+        git(old,'push','origin','main')
+        git(self.root,'pull','--ff-only')
+        git(self.root,'revert','--no-edit','HEAD')
+        git(self.root,'push','origin','main')
+        api = Api()
+        with patch.dict(sys.modules, {'webview':object()}), patch('desktop.repo',return_value=old):
+            original = api.run('inspect')['data']
+            self.assertIsNone(original['manifest'])
+            self.assertEqual(original['images'],[])
+            (old/'local').write_text('keep')
+            self.assertIn('error',api.run('pull','',original))
+            (old/'local').unlink()
+            self.assertIn('data',api.run('pull','',original))
+            updated = api.run('inspect')['data']
+            self.assertEqual(len(updated['manifest']['entries']),2)
+            self.assertEqual(updated['images'],['assets/a.png'])

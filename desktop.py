@@ -91,7 +91,9 @@ class Api:
             return '폴더 열기'
         if action == 'pull':
             clean(p)
-            tracking(p)
+            branch = tracking(p)
+            if branch != args['branch'] or git(p, 'rev-parse', 'HEAD') != args['head']:
+                raise ValueError('현재 브랜치나 커밋이 변경되었습니다. 새로고침하세요.')
             git(p, 'pull', '--ff-only')
             return '업데이트 완료'
         if action in ('publish','retry'):
@@ -117,7 +119,7 @@ def main():
         root.mainloop()
         return
     import webview
-    webview.create_window('RepoControl 0.3.0', html=(BASE/'index.html').read_text(encoding='utf-8'),
+    webview.create_window('RepoControl 0.3.1', html=(BASE/'index.html').read_text(encoding='utf-8'),
                           js_api=Api(), width=1280, height=820, min_size=(900,600), background_color='#10141d')
     webview.start(gui='edgechromium')
 

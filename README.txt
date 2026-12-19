@@ -1,9 +1,9 @@
-RepoControl v0.3.0 · Windows
+RepoControl v0.3.1 · Windows
 ============================
 Git과 Microsoft Edge WebView2 Runtime이 필요합니다. GitHub의 저장소 검색과 Clone에는 GitHub CLI 로그인도 필요합니다. Push는 Git의 origin 인증을 사용합니다.
 
 실행
-- GitHub Actions의 RepoControl Windows 빌드가 성공하면 Artifacts에서 RepoControl-Windows를 내려받아 압축을 풀고 RepoControl_v0.3.0.exe를 실행합니다.
+- GitHub Actions의 RepoControl Windows 빌드가 성공하면 Artifacts에서 RepoControl-Windows를 내려받아 압축을 풀고 RepoControl_v0.3.1.exe를 실행합니다.
 - 직접 빌드하려면 Python 3.12와 Python Launcher를 설치하고 build.bat을 실행합니다. 실행 파일은 dist에 생성됩니다. 설치 및 빌드 중에는 콘솔이 표시됩니다.
 - 개발 실행은 의존성 설치 후 run.bat을 사용합니다. 기존 GitManager_v0.2.5.exe는 구버전입니다.
 
@@ -15,3 +15,6 @@ Git과 Microsoft Edge WebView2 Runtime이 필요합니다. GitHub의 저장소 �
 5. PNG는 조회 전용입니다. 실행 버튼은 신뢰하는 프로젝트에서 사용하세요. 미리보기 창은 로컬 서버에서 해당 HTML과 리소스를 읽으며 외부 리소스에 의존하는 화면은 제한될 수 있습니다.
 
 Afterglow 웹 허브에서 설정한 브라우저별 짬통과 RepoControl의 저장소 짬통은 별개입니다. 저장소 짬통에서 복원하려면 RepoControl을 사용합니다.
+
+버전 0개와 PNG 0개가 표시되면
+연결한 PC의 브랜치와 커밋을 확인합니다. 새로고침은 로컬만 다시 읽습니다. 예전 Afterglow main이라면 최신 코드 받기를 누릅니다. 작업 폴더가 깨끗하고 origin을 추적할 때만 fast-forward 업데이트합니다. 목록이 여전히 없다면 해당 브랜치에 labs/versions.json이 있는지 확인하세요.
