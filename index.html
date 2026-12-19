@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'; img-src data:; connect-src 'self'">
+<title>RepoControl</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#2b3241;--mint:#71e3c0;--muted:#a2acbf}
+body{margin:0;background:#10141d;color:#eef2fc;font:14px/1.5 'Segoe UI','Malgun Gothic',sans-serif;display:grid;grid-template-columns:225px 1fr;height:100vh}
+aside,main{min-width:0;display:flex;flex-direction:column;overflow:hidden}
+aside{background:#161b26;border-right:1px solid var(--line);padding:23px 14px;gap:10px}
+strong{font-size:21px;letter-spacing:-.7px}
+strong i{background:var(--mint);color:#12252a;font:800 17px monospace;padding:6px;border-radius:9px;margin-right:7px}
+small,.muted{color:var(--muted);font-size:12px}
+small{letter-spacing:1.4px;font-weight:600}
+button,input,select{background:#202737;border:1px solid #343e50;border-radius:8px;color:inherit;font:inherit;padding:9px 13px}
+button{cursor:pointer;transition:background .15s}
+button:hover,button.on,.target{background:#243c3d!important;color:var(--mint);border-color:#397365}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--mint);color:#12252a;font-weight:700}
+button.primary:hover{color:var(--mint)}
+#repos{flex:1;overflow:auto}
+#repos button{display:block;width:100%;text-align:left;margin:5px 0;overflow-wrap:anywhere}
+header,nav,.row,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header{padding:25px 26px 15px}
+h1,h2,p{margin:0}
+h1{font-size:23px;letter-spacing:-.5px;overflow-wrap:anywhere}
+h2{font-size:17px}
+.grow{flex:1;min-width:0}
+nav{border-bottom:1px solid var(--line);padding:0 26px 12px}
+nav button{background:transparent;border:1px solid transparent}
+#tools{padding:15px 26px 0}
+#content{overflow:auto;padding:20px 26px;flex:1}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(248px,1fr))}
+article,section{background:#191f2c;border:1px solid var(--line);border-radius:13px;padding:17px;overflow-wrap:anywhere}
+article{display:flex;gap:12px;flex-direction:column;min-height:158px}
+article[draggable=true]{cursor:grab}
+article:hover{border-color:#54647d}
+.pill{color:var(--mint);font-size:12px;font-weight:600}
+.pending{color:#ffd294}
+img{width:100%;height:155px;object-fit:contain;image-rendering:pixelated;background:repeating-conic-gradient(#242c3b 0 25%,#313a4b 0 50%) 0/20px 20px;border-radius:8px}
+footer{border-top:1px solid var(--line);padding:14px 24px;background:#161b26}
+#status{overflow:auto;max-height:72px;white-space:pre-wrap;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d3e7;line-height:1.85}
+section+section{margin-top:14px}
+dialog{background:#1b2231;color:inherit;border:1px solid #40506a;border-radius:15px;width:490px}
+dialog::backdrop{background:#040711aa}
+dialog pre{max-height:45vh;overflow:auto}
+[hidden]{display:none!important}
+body.busy button{pointer-events:none}
+</style>
+</head>
+<body>
+<aside>
+<strong><i>R/</i>RepoControl</strong>
+<div class="muted">DESKTOP　0.3.0</div>
+<br><small>저장소</small>
+<button id="link">＋ 폴더 연결</button>
+<div id="repos"></div>
+<button id="scan">연결 목록 갱신</button>
+<button id="legacy">Git 관리 창 열기 ↗</button>
+<div class="muted">Clone · 브랜치 전환 · 자동 업데이트</div>
+</aside>
+<main>
+<header><div class="grow"><h1 id="name">프로젝트 선택</h1><div class="muted" id="branch"></div></div>
+<button id="folder">폴더 열기</button><button id="refresh">새로고침</button></header>
+<nav><button id="active"></button><button id="trash"></button><button id="assets"></button><button id="git">Git 이력</button></nav>
+<div class="row" id="tools"><input id="search" class="grow" placeholder="버전 이름 또는 파일 경로 검색"><select id="group" aria-label="분류"></select></div>
+<div id="content"></div>
+<footer><div class="grow muted" id="status" role="status">프로그램에 연결하는 중…</div><button id="cancel">변경 취소</button><button id="apply" class="primary">GitHub에 반영</button></footer>
+</main>
+<dialog id="review"><h2>변경사항 확인</h2><pre id="summary"></pre><div class="row"><button id="back">취소</button><button id="commit" class="primary">커밋 및 푸시</button></div></dialog>
+<script>
+const $ = id => document.getElementById(id);
+let name='', data=null, tab='active', busy=false, changes=new Map(), generation=0;
+const statusText = msg => $('status').textContent=msg;
+function node(parent,tag,label='',cls=''){
+  const el=document.createElement(tag);
+  el.textContent=label; el.className=cls; parent.append(el); return el;
+}
+function button(parent,label,fn,cls=''){
+  const el=node(parent,'button',label,cls); el.onclick=fn; return el;
+}
+async function call(action,args={}){
+  const result=await window.pywebview.api.run(action,name,args);
+  if(result.error!==undefined) throw Error(result.error);
+  return result.data;
+}
+async function task(fn){
+  if(busy)return;
+  busy=true; document.body.classList.add('busy'); statusText('처리 중…');
+  try{statusText(await fn() || '준비 완료')}
+  catch(e){statusText(e.message)}
+  finally{busy=false;document.body.classList.remove('busy')}
+}
+function all(){
+  const m=data?.manifest;
+  return m ? [...m.entries.map(e=>({...e,hidden:false})),...(m.trash||[]).map(e=>({...e,hidden:true}))] : [];
+}
+const hidden=e=>changes.get(e.id)??e.hidden;
+function move(id,to){
+  const e=all().find(x=>x.id===id);
+  if(busy||!e||id===data.manifest.defaultId)return;
+  if(to===e.hidden)changes.delete(id);else changes.set(id,to);
+  render(); statusText(changes.size?'반영 전까지 파일은 바뀌지 않습니다.':'변경사항 없음');
+}
+function show(next){
+  tab=next; $('search').value=''; $('group').value=''; render();
+}
+function render(){
+  const gen=++generation, list=all(), count=list.filter(hidden).length;
+  $('name').textContent=name||'프로젝트 선택';
+  $('branch').textContent=data ? (data.branch||'분리된 HEAD')+'  /  '+data.head.slice(0,8)+(data.status?'  ·  로컬 변경 있음':'') : '';
+  $('active').textContent='버전  '+(list.length-count);
+  $('trash').textContent='짬통  '+count;
+  $('assets').textContent='PNG  '+(data?.images.length||0);
+  for(const id of ['active','trash','assets','git'])$(id).classList.toggle('on',id===tab);
+  $('folder').disabled=$('refresh').disabled=!data;
+  $('apply').disabled=$('cancel').disabled=!changes.size;
+  $('apply').textContent=changes.size?'GitHub에 반영 ('+changes.size+')':'GitHub에 반영';
+  const box=$('content');box.replaceChildren();
+  $('tools').hidden=!data||tab==='git';
+  if(!data){
+    node(box,'section','저장소 폴더를 연결하거나 Git 관리 창에서 GitHub 프로젝트를 Clone하세요.');return;
+  }
+  if(tab==='git'){
+    const panel=node(box,'section');
+    node(panel,'h2','작업 폴더');node(panel,'pre',data.status||'변경된 파일 없음');
+    const row=node(panel,'div','','row');
+    button(row,'최신 코드 받기',()=>sync('pull'));
+    button(row,'푸시 재시도',()=>review('retry'));
+    const log=node(box,'section');node(log,'h2','최근 커밋');node(log,'pre',data.log);return;
+  }
+  const q=$('search').value.trim().toLowerCase();
+  $('group').hidden=tab==='assets';
+  const grid=node(box,'div','','grid');
+  if(tab==='assets'){
+    const queue=[];
+    for(const path of data.images.filter(p=>p.toLowerCase().includes(q))){
+      const card=node(grid,'article'), img=node(card,'img');
+      img.alt=path;node(card,'div',path,'muted');queue.push([img,path]);
+    }
+    (async()=>{for(const [img,path] of queue){
+      if(gen!==generation)return;
+      try{img.src=await call('png',{path})}catch{img.alt='미리보기 불가'}
+    }})();
+  }else{
+    const group=$('group'),prev=group.value;
+    group.replaceChildren(new Option('전체 분류',''));
+    for(const g of new Set(list.map(e=>e.group)))group.add(new Option(g,g));
+    if([...group.options].some(o=>o.value===prev))group.value=prev;
+    for(const e of list){
+      if(hidden(e)!==(tab==='trash')||(group.value&&group.value!==e.group)||!(e.title+' '+e.path).toLowerCase().includes(q))continue;
+      const current=e.id===data.manifest.defaultId, card=node(grid,'article');
+      card.draggable=!current;
+      card.ondragstart=ev=>ev.dataTransfer.setData('text/plain',e.id);
+      node(card,'div',e.group+(current?'  ·  기본 실행본':'')+(changes.has(e.id)?'  ·  반영 대기':''),changes.has(e.id)?'pending':'pill');
+      node(card,'h2',e.title);node(card,'div',e.path,'muted grow');
+      const row=node(card,'div','','row');
+      button(row,'▶ 실행',()=>task(()=>call('preview',{id:e.id})));
+      if(!current)button(row,hidden(e)?'복원':'짬통으로',()=>move(e.id,!hidden(e)));
+    }
+  }
+  if(!grid.children.length)node(box,'section',!data.manifest&&tab!=='assets'?'labs/versions.json이 없는 저장소입니다. Git 이력과 PNG를 볼 수 있습니다.':'표시할 항목이 없습니다.');
+}
+async function loadRepo(next){
+  name=next;data=null;changes.clear();render();
+  for(const b of $('repos').children)b.classList.toggle('on',b.textContent===name);
+  if(name){data=await call('inspect');show(data.manifest?'active':'git')}
+}
+function guard(){
+  if(changes.size)throw Error('대기 중인 변경을 반영하거나 취소하세요.');
+}
+async function scan(preferred){
+  guard();
+  const names=await call('list');$('repos').replaceChildren();
+  for(const n of names)button($('repos'),n,()=>task(()=>{guard();return loadRepo(n)}));
+  await loadRepo(names.includes(preferred)?preferred:names.find(n=>n.toLowerCase().endsWith('/afterglow'))||names[0]||'');
+}
+function review(action){
+  if(!data||busy)return;
+  if(action==='retry'&&changes.size){statusText('변경을 먼저 취소하거나 반영하세요.');return}
+  const lines=all().filter(e=>changes.has(e.id)).map(e=>(hidden(e)?'짬통으로 이동  ':'복원  ')+e.path);
+  $('summary').textContent=[name+' / '+data.branch,'',...(action==='retry'?['마지막 RepoControl 커밋을 다시 푸시합니다.']:[...lines,'','HTML과 버전 목록을 변경합니다. PNG는 유지합니다.'])].join('\n');
+  $('commit').onclick=()=>{$('review').close();sync(action)};
+  $('review').showModal();
+}
+function sync(action){
+  task(async()=>{
+    if(action!=='publish')guard();
+    const msg=await call(action,{changes:Object.fromEntries(changes),head:data.head,branch:data.branch});
+    await loadRepo(name);return msg;
+  });
+}
+for(const id of ['active','trash','assets','git'])$(id).onclick=()=>show(id);
+for(const id of ['active','trash']){
+  const el=$(id);
+  el.ondragover=e=>{e.preventDefault();el.classList.add('target')};
+  el.ondragleave=()=>el.classList.remove('target');
+  el.ondrop=e=>{e.preventDefault();el.classList.remove('target');move(e.dataTransfer.getData('text/plain'),id==='trash')};
+}
+$('search').oninput=$('group').onchange=render;
+$('cancel').onclick=()=>{changes.clear();render();statusText('변경 취소 완료')};
+$('apply').onclick=()=>review('publish');
+$('back').onclick=()=>$('review').close();
+$('folder').onclick=()=>task(()=>call('open'));
+$('legacy').onclick=()=>task(()=>{guard();return call('legacy')});
+$('link').onclick=()=>task(async()=>{guard();await scan(await call('link')||name)});
+$('refresh').onclick=()=>task(()=>{guard();return loadRepo(name)});
+$('scan').onclick=()=>task(()=>scan(name));
+render();
+window.addEventListener('pywebviewready',()=>task(()=>scan('')));
+</script>
+</body>
+</html>

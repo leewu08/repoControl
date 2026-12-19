@@ -1,4 +1,3 @@
 @echo off
 cd /d "%~dp0"
-py -3 app.py
-pause
+start "" pyw -3 desktop.py
